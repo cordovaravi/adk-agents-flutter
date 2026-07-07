@@ -18,6 +18,8 @@ class PendingAction {
     required this.args,
     required this.permission,
     required this.permissionLabel,
+    this.executor = 'client',
+    this.danger = false,
   });
 
   final String id;
@@ -26,12 +28,22 @@ class PendingAction {
   final String permission;
   final String permissionLabel;
 
+  /// "client" -> run on the device; "server" -> run on the backend.
+  final String executor;
+
+  /// Whether this is a powerful/sensitive action (extra warning shown).
+  final bool danger;
+
+  bool get isServer => executor == 'server';
+
   factory PendingAction.fromJson(Map<String, dynamic> json) => PendingAction(
         id: json['id'] as String,
         name: json['name'] as String,
         args: (json['args'] as Map?)?.cast<String, dynamic>() ?? {},
         permission: json['permission'] as String? ?? 'unknown',
         permissionLabel: json['permission_label'] as String? ?? json['name'] as String,
+        executor: json['executor'] as String? ?? 'client',
+        danger: json['danger'] as bool? ?? false,
       );
 }
 

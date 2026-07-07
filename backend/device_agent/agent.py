@@ -94,6 +94,101 @@ def get_current_time() -> dict[str, Any]:
     return dict(_PENDING)
 
 
+# --- Server-side automation ("Jarvis") tool functions ----------------------
+# These execute on the backend after the user approves them; the bodies here
+# only acknowledge the call so the runner pauses for consent.
+
+
+def run_command(command: str, timeout: int = 60) -> dict[str, Any]:
+    """Run a shell command on the server and return stdout, stderr and exit code.
+
+    Use this to execute code, run builds, install packages or run any CLI tool.
+
+    Args:
+        command (str): The shell command to execute.
+        timeout (int): Max seconds to allow the command to run. Defaults to 60.
+    """
+    return dict(_PENDING)
+
+
+def write_file(path: str, content: str) -> dict[str, Any]:
+    """Create or overwrite a text file (e.g. source code) in the sandbox workspace.
+
+    Args:
+        path (str): Relative path of the file to write.
+        content (str): The full text content to write.
+    """
+    return dict(_PENDING)
+
+
+def read_file(path: str) -> dict[str, Any]:
+    """Read the contents of a text file from the sandbox workspace.
+
+    Args:
+        path (str): Relative path of the file to read.
+    """
+    return dict(_PENDING)
+
+
+def list_files(path: str = ".") -> dict[str, Any]:
+    """List files and folders in the sandbox workspace.
+
+    Args:
+        path (str): Relative directory to list. Defaults to the workspace root.
+    """
+    return dict(_PENDING)
+
+
+def scrape_url(url: str, max_chars: int = 4000) -> dict[str, Any]:
+    """Fetch a web page and return its title and readable text content.
+
+    Args:
+        url (str): The URL of the page to fetch.
+        max_chars (int): Maximum characters of text to return. Defaults to 4000.
+    """
+    return dict(_PENDING)
+
+
+def http_request(
+    url: str, method: str = "GET", headers: dict = None, body: str = None
+) -> dict[str, Any]:
+    """Make an HTTP request to any API or webhook and return the response.
+
+    Use this to send data, call REST APIs, post messages, or read JSON.
+
+    Args:
+        url (str): The request URL.
+        method (str): HTTP method (GET, POST, PUT, PATCH, DELETE). Defaults to GET.
+        headers (dict): Optional request headers.
+        body (str): Optional request body (string or JSON string).
+    """
+    return dict(_PENDING)
+
+
+def web_search(query: str, max_results: int = 5) -> dict[str, Any]:
+    """Search the web and return result titles, URLs and snippets.
+
+    Args:
+        query (str): The search query.
+        max_results (int): Maximum number of results. Defaults to 5.
+    """
+    return dict(_PENDING)
+
+
+def watch_url(url: str) -> dict[str, Any]:
+    """Start watching a web page for changes (snapshots it now).
+
+    Args:
+        url (str): The URL to watch.
+    """
+    return dict(_PENDING)
+
+
+def check_watches() -> dict[str, Any]:
+    """Re-check all watched pages and report which changed since last seen."""
+    return dict(_PENDING)
+
+
 DEVICE_TOOL_FUNCS = [
     get_device_info,
     get_battery_status,
@@ -107,19 +202,44 @@ DEVICE_TOOL_FUNCS = [
     get_current_time,
 ]
 
-# Wrap each as a long-running tool so the runner pauses for on-device execution.
-DEVICE_TOOLS = [LongRunningFunctionTool(func=fn) for fn in DEVICE_TOOL_FUNCS]
+# Server-side automation ("Jarvis") tools that run on the backend.
+SERVER_TOOL_FUNCS = [
+    run_command,
+    write_file,
+    read_file,
+    list_files,
+    scrape_url,
+    http_request,
+    web_search,
+    watch_url,
+    check_watches,
+]
+
+ALL_TOOL_FUNCS = DEVICE_TOOL_FUNCS + SERVER_TOOL_FUNCS
+
+# Wrap each as a long-running tool so the runner pauses for user consent before
+# the action runs (on the device or on the server).
+DEVICE_TOOLS = [LongRunningFunctionTool(func=fn) for fn in ALL_TOOL_FUNCS]
 
 
 AGENT_INSTRUCTION = (
-    "You are DeviceMate, an assistant that can take real actions on the user's "
-    "device through a set of tools. Every tool runs on the user's physical "
-    "device and the device app will ask the user to grant permission before it "
-    "runs. To fulfil a request, call the most appropriate tool(s). Do not make "
-    "up device data such as battery level, location or clipboard contents -- "
-    "always call the relevant tool to obtain it. After you receive tool "
-    "results, give the user a concise, friendly summary of what happened. If the "
-    "user denied permission, acknowledge that politely and do not retry unless "
+    "You are DeviceMate/Jarvis, a capable automation assistant that can act on "
+    "the user's behalf. You have two kinds of tools:\n"
+    "1. Device tools that run on the user's physical device (battery, location, "
+    "clipboard, notifications, network, vibration, opening links, device info, "
+    "time).\n"
+    "2. Server automation tools that run on the backend: run_command (execute "
+    "code / builds / any CLI), write_file/read_file/list_files (work with code "
+    "and files in a sandbox), scrape_url and web_search (research the web), "
+    "http_request (call any API or webhook to send/read data), and "
+    "watch_url/check_watches (monitor pages for changes).\n\n"
+    "Every tool requires the user's explicit permission, which the app requests "
+    "before the action runs. Break complex requests into a sequence of tool "
+    "calls -- for example, to 'write and run a program' first call write_file "
+    "then run_command; to 'summarise a website' call scrape_url. Never fabricate "
+    "results: always call the relevant tool to obtain real data. After receiving "
+    "tool results, give a concise, friendly summary. If the user denies "
+    "permission or a tool errors, explain what happened and do not retry unless "
     "asked."
 )
 

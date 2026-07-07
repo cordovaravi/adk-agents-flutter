@@ -45,12 +45,14 @@ class _ChatScreenState extends State<ChatScreen> {
   String _mode = '...';
 
   static const _suggestions = [
+    'Run command: python3 -c "print(2+2)"',
+    'Scrape https://example.com',
+    'Search for the Google ADK docs',
     "What's my battery level?",
     'Where am I?',
     'Send me a notification saying hello',
     "Copy 'ADK rocks' to my clipboard",
     'Am I online?',
-    'What device am I on?',
   ];
 
   @override
@@ -58,9 +60,10 @@ class _ChatScreenState extends State<ChatScreen> {
     super.initState();
     _messages.add(ChatMessage(
       role: Role.agent,
-      text: "Hi, I'm DeviceMate. I can take actions on your device — with your "
-          "permission. Ask me for your battery, location, clipboard, "
-          "notifications and more.",
+      text: "Hi, I'm DeviceMate/Jarvis. With your permission I can act on your "
+          "behalf: run code & commands, read/write files, scrape & search the "
+          "web, call APIs, plus device actions like battery, location, "
+          "clipboard and notifications. Every action asks you first.",
     ));
     _api.mode().then((m) => setState(() => _mode = m)).catchError((_) {
       setState(() => _mode = 'unreachable');
@@ -123,9 +126,13 @@ class _ChatScreenState extends State<ChatScreen> {
         }
         _addMessage(ChatMessage(
           role: Role.system,
-          text: '⚙️ Running on device: ${action.permissionLabel}…',
+          text: action.isServer
+              ? '⚙️ Running on server: ${action.permissionLabel}…'
+              : '⚙️ Running on device: ${action.permissionLabel}…',
         ));
-        final result = await _device.execute(action);
+        final result = action.isServer
+            ? await _api.executeServerAction(_conversationId, action)
+            : await _device.execute(action);
         results.add(result);
         _addMessage(ChatMessage(
           role: Role.system,
@@ -150,29 +157,66 @@ class _ChatScreenState extends State<ChatScreen> {
     return s.length > 80 ? '${s.substring(0, 80)}…' : s;
   }
 
+  String _argsPreview(Map<String, dynamic> args) {
+    return args.entries.map((e) {
+      var v = e.value.toString();
+      if (v.length > 120) v = '${v.substring(0, 120)}…';
+      return '${e.key}: $v';
+    }).join('\n');
+  }
+
   Future<bool> _askPermission(PendingAction action) async {
     final result = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.security_rounded),
-        title: const Text('Allow device action?'),
+        icon: Icon(
+          action.danger ? Icons.warning_amber_rounded : Icons.security_rounded,
+          color: action.danger ? Colors.orange : null,
+        ),
+        title: Text(action.isServer ? 'Allow automation?' : 'Allow device action?'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text.rich(TextSpan(children: [
-              const TextSpan(text: 'The agent wants to use: '),
+              const TextSpan(text: 'The agent wants to: '),
               TextSpan(
                 text: action.permissionLabel,
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
+              TextSpan(
+                text: action.isServer ? ' (runs on the server)' : ' (runs on your device)',
+              ),
             ])),
             if (action.args.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Text(
-                'Details: ${action.args}',
-                style: Theme.of(ctx).textTheme.bodySmall,
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Theme.of(ctx).colorScheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  _argsPreview(action.args),
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                ),
+              ),
+            ],
+            if (action.danger) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  const Icon(Icons.info_outline, size: 16, color: Colors.orange),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'This is a powerful action. Only allow if you trust it.',
+                      style: Theme.of(ctx).textTheme.bodySmall,
+                    ),
+                  ),
+                ],
               ),
             ],
           ],
@@ -183,6 +227,9 @@ class _ChatScreenState extends State<ChatScreen> {
             child: const Text('Deny'),
           ),
           FilledButton(
+            style: action.danger
+                ? FilledButton.styleFrom(backgroundColor: Colors.orange.shade800)
+                : null,
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Allow'),
           ),

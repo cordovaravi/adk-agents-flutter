@@ -23,12 +23,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from device_agent import offline_planner
+from device_agent import automation_tools, offline_planner
 from device_agent.tools_spec import (
     TOOL_SPECS,
     TOOL_SPECS_BY_NAME,
-    permission_for,
-    permission_label_for,
+    action_meta,
 )
 
 APP_NAME = "device_mate"
@@ -111,8 +110,7 @@ async def _drain(conversation_id: str, new_message) -> tuple[str, list[dict[str,
                             "id": fc.id,
                             "name": fc.name,
                             "args": dict(fc.args or {}),
-                            "permission": permission_for(fc.name),
-                            "permission_label": permission_label_for(fc.name),
+                            **action_meta(fc.name),
                         }
                     )
     return "\n".join(p.strip() for p in reply_parts if p.strip()), pending
@@ -134,6 +132,13 @@ class ActionResult(BaseModel):
 class ActionResultsRequest(BaseModel):
     conversation_id: str
     results: list[ActionResult]
+
+
+class ExecuteRequest(BaseModel):
+    conversation_id: str = "default"
+    id: str = ""
+    name: str
+    args: dict[str, Any] = {}
 
 
 # --- Endpoints -------------------------------------------------------------
@@ -166,6 +171,20 @@ def tools() -> dict[str, Any]:
             for s in TOOL_SPECS
         ],
     }
+
+
+@app.post("/api/actions/execute")
+async def execute_action(req: ExecuteRequest) -> dict[str, Any]:
+    """Run a server-side automation tool after the user approved it on the client.
+
+    Device (client-executed) tools are never routed here.
+    """
+    spec = TOOL_SPECS_BY_NAME.get(req.name)
+    if spec is None or spec.executor != "server":
+        return {"id": req.id, "name": req.name, "status": "error", "data": {"error": "Not a server-side tool."}}
+    data = await automation_tools.execute(req.name, req.args)
+    status = "error" if data.get("status") == "error" else "ok"
+    return {"id": req.id, "name": req.name, "status": status, "data": data}
 
 
 @app.post("/api/chat")

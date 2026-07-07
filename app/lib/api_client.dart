@@ -27,6 +27,33 @@ class ApiClient {
     return ChatResponse.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
+  /// Runs a server-side automation tool on the backend (after user approval).
+  Future<ActionResult> executeServerAction(
+    String conversationId,
+    PendingAction action,
+  ) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/api/actions/execute'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'conversation_id': conversationId,
+        'id': action.id,
+        'name': action.name,
+        'args': action.args,
+      }),
+    );
+    if (res.statusCode != 200) {
+      throw Exception('execute failed: ${res.statusCode} ${res.body}');
+    }
+    final json = jsonDecode(res.body) as Map<String, dynamic>;
+    return ActionResult(
+      id: json['id'] as String? ?? action.id,
+      name: json['name'] as String? ?? action.name,
+      status: json['status'] as String? ?? 'ok',
+      data: (json['data'] as Map?)?.cast<String, dynamic>() ?? {},
+    );
+  }
+
   Future<ChatResponse> sendResults(
     String conversationId,
     List<ActionResult> results,

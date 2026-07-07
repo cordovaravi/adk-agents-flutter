@@ -17,7 +17,7 @@ import re
 import uuid
 from typing import Any
 
-from .tools_spec import TOOL_SPECS_BY_NAME
+from .tools_spec import TOOL_SPECS_BY_NAME, action_meta
 
 # Ordered rules: (compiled keyword regex, tool_name, arg_extractor).
 # arg_extractor(message) -> dict of args for the tool.
@@ -66,7 +66,47 @@ def _vibrate_args(message: str) -> dict[str, Any]:
     return {"duration_ms": 400}
 
 
+_URL_RE = re.compile(r"(https?://[^\s]+)", re.I)
+
+
+def _run_command_args(message: str) -> dict[str, Any]:
+    m = re.search(
+        r"(?:run|execute)(?:\s+the)?(?:\s+(?:command|cmd|code|script|shell))?\s*[:\-]?\s*(.+)$",
+        message,
+        re.I,
+    )
+    cmd = m.group(1).strip() if m else "echo hello from Jarvis"
+    # Strip one matching pair of wrapping quotes, keeping inner quotes intact.
+    if len(cmd) >= 2 and cmd[0] == cmd[-1] and cmd[0] in "\"'`":
+        cmd = cmd[1:-1]
+    return {"command": cmd}
+
+
+def _scrape_args(message: str) -> dict[str, Any]:
+    m = _URL_RE.search(message)
+    url = m.group(1) if m else "https://example.com"
+    return {"url": url}
+
+
+def _url_only_args(message: str) -> dict[str, Any]:
+    m = _URL_RE.search(message)
+    return {"url": m.group(1) if m else "https://example.com"}
+
+
+def _search_args(message: str) -> dict[str, Any]:
+    m = re.search(r"(?:search(?:\s+for)?|google|look up)\s+[\"']?(.+?)[\"']?$", message, re.I)
+    return {"query": m.group(1).strip() if m else message.strip()}
+
+
 _RULES: list[tuple[re.Pattern[str], str, Any]] = [
+    # Server automation rules first (more specific verbs).
+    (re.compile(r"\b(run|execute)\b.*\b(command|code|script|cmd|shell)\b|^\s*run[:\-]|\brun the command\b", re.I), "run_command", _run_command_args),
+    (re.compile(r"\bscrape\b|\b(fetch|read|summari[sz]e|get|open)\b[^.]*\b(url|page|site|website)\b|\bscrape\b.*https?://", re.I), "scrape_url", _scrape_args),
+    (re.compile(r"\b(search|google|look up)\b", re.I), "web_search", _search_args),
+    (re.compile(r"\bwatch\b[^.]*\b(url|page|site|website)\b|\bmonitor\b[^.]*\b(url|page|site|website|https?://)\b", re.I), "watch_url", _url_only_args),
+    (re.compile(r"\bcheck\b[^.]*\bwatch|what changed|any changes\b", re.I), "check_watches", _no_args),
+    (re.compile(r"\b(http request|call (?:an )?api|api call|post to|webhook)\b", re.I), "http_request", _url_only_args),
+    (re.compile(r"\blist files\b|\blist (?:the )?(?:workspace|directory|folder)\b", re.I), "list_files", _no_args),
     (re.compile(r"\b(where am i|my location|gps|latitude|longitude|coordinates)\b", re.I), "get_location", _no_args),
     (re.compile(r"\b(battery|charge|charging|power level)\b", re.I), "get_battery_status", _no_args),
     (re.compile(r"\b(online|offline|network|wifi|wi-fi|internet|connection|connectivity)\b", re.I), "get_network_status", _no_args),
@@ -87,14 +127,12 @@ def plan(message: str) -> list[dict[str, Any]]:
     for pattern, tool_name, extractor in _RULES:
         if pattern.search(message) and tool_name not in seen:
             seen.add(tool_name)
-            spec = TOOL_SPECS_BY_NAME[tool_name]
             actions.append(
                 {
                     "id": f"offline-{uuid.uuid4().hex[:12]}",
                     "name": tool_name,
                     "args": extractor(message),
-                    "permission": spec.permission,
-                    "permission_label": spec.permission_label,
+                    **action_meta(tool_name),
                 }
             )
     return actions
@@ -132,6 +170,53 @@ def _fmt_result(name: str, status: str, data: dict[str, Any]) -> str:
             f"You're on {data.get('platform')} "
             f"({data.get('model', 'unknown model')}), "
             f"OS {data.get('os_version', 'unknown')}."
+        )
+    # Server automation tools.
+    if name == "run_command":
+        out = (data.get("stdout") or "").strip()
+        err = (data.get("stderr") or "").strip()
+        code = data.get("exit_code")
+        msg = f"Ran `{data.get('command', '')}` (exit {code})."
+        if out:
+            msg += f"\nOutput:\n{out}"
+        if err and code not in (0, None):
+            msg += f"\nErrors:\n{err}"
+        return msg
+    if name == "write_file":
+        return f"Wrote {data.get('bytes', '?')} bytes to {data.get('path')}."
+    if name == "read_file":
+        return f"Contents of {data.get('path')}:\n{data.get('content', '')}"
+    if name == "list_files":
+        names = ", ".join(e["name"] for e in data.get("entries", [])) or "(empty)"
+        return f"Workspace contains {data.get('count', 0)} item(s): {names}."
+    if name == "scrape_url":
+        return (
+            f"Fetched '{data.get('title') or data.get('url')}' "
+            f"(HTTP {data.get('status_code')}). First chars:\n"
+            f"{(data.get('text') or '')[:500]}"
+        )
+    if name == "http_request":
+        return (
+            f"{data.get('method')} {data.get('url')} → HTTP {data.get('status_code')}.\n"
+            f"{(data.get('body') or '')[:400]}"
+        )
+    if name == "web_search":
+        results = data.get("results", [])
+        if not results:
+            return f"No web results for '{data.get('query')}'."
+        lines = [f"Top results for '{data.get('query')}':"]
+        for r in results:
+            lines.append(f"• {r.get('title')} — {r.get('url')}")
+        return "\n".join(lines)
+    if name == "watch_url":
+        return f"Now watching {data.get('url')} ({data.get('snapshot_chars')} chars captured)."
+    if name == "check_watches":
+        changed = [c["url"] for c in data.get("changes", []) if c.get("changed")]
+        if not data.get("watched"):
+            return data.get("message", "Nothing is being watched.")
+        return (
+            f"Checked {data.get('watched')} watched page(s). "
+            + ("Changed: " + ", ".join(changed) if changed else "No changes detected.")
         )
     return f"Done: {data}"
 
