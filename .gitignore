@@ -4,6 +4,9 @@ __pycache__/
 *.pyc
 backend/.env
 
+# Jarvis sandbox workspace (runtime scratch space for the agent)
+backend/.jarvis_workspace/
+
 # Flutter / Dart
 app/.dart_tool/
 app/build/
