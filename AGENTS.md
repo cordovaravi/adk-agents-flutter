@@ -39,9 +39,21 @@ Override with `--dart-define API_BASE=<url>`.
 - **Two permission layers**: the in-app "Allow device action?" dialog is the
   agent-level consent gate and is always shown; the underlying OS/browser
   permission (e.g. geolocation) is a second prompt triggered by the plugin.
-- **Adding a capability** means editing three places in sync:
-  `backend/device_agent/tools_spec.py` (spec) + `agent.py` (ADK tool function) +
-  `app/lib/device/device_service.dart` (client execution). The offline planner
+- **Two tool categories** share one consent flow. `executor: "client"` tools run
+  on the device (`app/lib/device/device_service.dart`); `executor: "server"` tools
+  ("Jarvis" automation: `run_command`, file I/O, `scrape_url`, `http_request`,
+  `web_search`, `watch_url`/`check_watches`) run on the backend
+  (`backend/device_agent/automation_tools.py`) and are invoked by the client via
+  `POST /api/actions/execute` **only after** the user approves them. Tools flagged
+  `danger` get an extra warning in the dialog.
+- **Sandbox**: `run_command` and file tools are confined to
+  `backend/.jarvis_workspace/` (git-ignored; override with `JARVIS_WORKSPACE`).
+  `run_command` runs real shell commands on the backend with a timeout — safe in
+  this dev VM, but note it is genuinely powerful.
+- **Adding a capability** means editing these in sync:
+  `backend/device_agent/tools_spec.py` (spec, with `executor`/`danger`) +
+  `agent.py` (ADK tool function) + the implementation (server:
+  `automation_tools.py`; device: `device_service.dart`). The offline planner
   (`offline_planner.py`) also needs a rule if you want it routable without an LLM.
 - The `web`-server device serves at `0.0.0.0:8080`; `GET /` returns 200 (a `HEAD`
   request returns 404 — that's expected, not a failure).

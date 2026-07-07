@@ -71,9 +71,42 @@ flutter run -d chrome            # or a connected Android/iOS device
 # flutter run -d chrome --dart-define API_BASE=http://localhost:8000
 ```
 
-## Device capabilities
+## Capabilities
 
+There are two kinds of tools, both gated by the same user-permission consent
+dialog. Sensitive server tools are flagged `danger` and shown with an extra
+warning.
+
+**Device tools** (run on the user's device, `executor: client`):
 `get_device_info`, `get_battery_status`, `get_network_status`, `get_location`,
 `read_clipboard`, `write_clipboard`, `show_notification`, `vibrate`, `open_url`,
-`get_current_time`. Add more by editing `backend/device_agent/tools_spec.py`,
-adding a tool function in `agent.py`, and handling it in `device_service.dart`.
+`get_current_time`.
+
+**Server automation "Jarvis" tools** (run on the backend, `executor: server`):
+`run_command` (execute code / builds / any CLI, sandboxed), `write_file`,
+`read_file`, `list_files`, `scrape_url`, `http_request` (call any API/webhook),
+`web_search` (DuckDuckGo, no key), `watch_url` + `check_watches` (monitor pages
+for changes).
+
+`run_command` and file I/O are confined to a sandbox workspace
+(`backend/.jarvis_workspace/`, override with `JARVIS_WORKSPACE`).
+
+### Adding a capability
+
+1. Add a `ToolSpec` in `backend/device_agent/tools_spec.py` (set `executor` and
+   `danger`).
+2. Add the tool function in `backend/device_agent/agent.py`.
+3. Implement it: server tools in `backend/device_agent/automation_tools.py`;
+   device tools in `app/lib/device/device_service.dart`.
+4. (Optional) Add an offline routing rule in `offline_planner.py`.
+
+## Protocol
+
+```
+POST /api/chat            {conversation_id, message}
+    -> {mode, reply, pending_actions:[{id,name,args,executor,danger,permission,permission_label}]}
+POST /api/actions/execute {conversation_id, id, name, args}   # server tools, after approval
+    -> {id, name, status, data}
+POST /api/actions/result  {conversation_id, results:[{id,name,status,data}]}
+    -> {mode, reply, pending_actions:[...]}
+```
