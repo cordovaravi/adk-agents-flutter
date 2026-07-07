@@ -1,0 +1,19 @@
+# Python
+backend/.venv/
+__pycache__/
+*.pyc
+backend/.env
+
+# Jarvis sandbox workspace (runtime scratch space for the agent)
+backend/.jarvis_workspace/
+
+# Flutter / Dart
+app/.dart_tool/
+app/build/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/.packages
+*.iml
+
+# Misc
+.DS_Store
